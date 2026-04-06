@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GitHub Copilot ROI Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Chart.js via CDN — no build step required -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+</head>
+<body>
+
+  <!-- ── Loading Overlay ─────────────────────────────────────── -->
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-spinner"></div>
+    <p>Loading GitHub Copilot ROI Dashboard&hellip;</p>
+  </div>
+
+  <!-- ── Settings Overlay (backdrop) ────────────────────────── -->
+  <div id="settings-overlay" class="settings-overlay"></div>
+
+  <!-- ── Settings Panel ──────────────────────────────────────── -->
+  <aside id="settings-panel" class="settings-panel" aria-label="ROI Configuration">
+    <div class="settings-header">
+      <h3>⚙ ROI Configuration</h3>
+      <button id="settings-close" class="btn-icon" title="Close">✕</button>
+    </div>
+    <div class="settings-body">
+
+      <div class="setting-group">
+        <label for="setting-hourly-rate">Hourly Rate ($/hr)</label>
+        <p class="setting-desc">Fully-loaded developer hourly cost including salary, benefits &amp; overhead</p>
+        <input type="number" id="setting-hourly-rate" min="10" max="999" step="5" placeholder="75" />
+      </div>
+
+      <div class="setting-group">
+        <label for="setting-seconds">Seconds Saved / Suggestion</label>
+        <p class="setting-desc">Avg. developer time saved per accepted Copilot suggestion (GitHub default: 55s)</p>
+        <input type="number" id="setting-seconds" min="5" max="300" step="5" placeholder="55" />
+      </div>
+
+      <div class="setting-group">
+        <label for="setting-seats">Seats Licensed</label>
+        <p class="setting-desc">Total Copilot seats purchased (used when billing API is unavailable)</p>
+        <input type="number" id="setting-seats" min="1" max="50000" step="1" placeholder="250" />
+      </div>
+
+      <div class="setting-group">
+        <label for="setting-cost-seat">Cost Per Seat ($/mo)</label>
+        <p class="setting-desc">Business = $19/seat · Enterprise = $39/seat</p>
+        <input type="number" id="setting-cost-seat" min="1" max="200" step="1" placeholder="19" />
+      </div>
+
+      <div class="setting-group">
+        <label for="setting-date-range">Analysis Window</label>
+        <p class="setting-desc">Date range to pull from the GitHub API (max 28 days for Usage API)</p>
+        <select id="setting-date-range">
+          <option value="7">Last 7 days</option>
+          <option value="14">Last 14 days</option>
+          <option value="28" selected>Last 28 days</option>
+          <option value="56">Last 56 days</option>
+          <option value="90">Last 90 days</option>
+        </select>
+      </div>
+
+      <div class="settings-section-label">Leadership Goals</div>
+
+      <div class="setting-group">
+        <label for="setting-goal-acceptance">Target Acceptance Rate (%)</label>
+        <p class="setting-desc">Shown as a dashed goal line on the Acceptance Rate chart</p>
+        <input type="number" id="setting-goal-acceptance" min="0" max="100" step="1" placeholder="45" />
+      </div>
+
+      <div class="setting-group">
+        <label for="setting-goal-adoption">Target Seat Adoption (%)</label>
+        <p class="setting-desc">Shown as a goal line on the Daily Active Users chart</p>
+        <input type="number" id="setting-goal-adoption" min="0" max="100" step="1" placeholder="90" />
+      </div>
+
+      <div class="setting-group">
+        <label for="setting-waste-alert">Seat Waste Alert Threshold (%)</label>
+        <p class="setting-desc">Show a warning banner when inactive seats exceed this % of total</p>
+        <input type="number" id="setting-waste-alert" min="0" max="100" step="5" placeholder="20" />
+      </div>
+
+    </div>
+    <div class="settings-footer">
+      <button id="settings-apply" class="btn-primary">↻ Apply &amp; Recalculate</button>
+    </div>
+  </aside>
+
+  <!-- ── Main App ─────────────────────────────────────────────── -->
+  <div class="app-wrapper">
+
+    <!-- Header -->
+    <header class="app-header">
+      <div class="header-brand">
+        <div class="brand-mark">
+          <div class="brand-text">
+            <span class="brand-name">GitHub Copilot</span>
+            <span class="brand-sub">ROI Dashboard</span>
+          </div>
+        </div>
+        <div class="header-divider"></div>
+        <div id="data-status" class="data-status status-loading">
+          <span class="status-dot"></span>
+          <span id="status-text">Initializing&hellip;</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <span id="last-updated" class="last-updated"></span>
+        <button class="btn-secondary" onclick="loadAndRender()" title="Refresh data">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+          </svg>
+          Refresh
+        </button>
+        <div class="export-menu-wrapper" id="export-menu-wrapper">
+          <button class="btn-secondary" id="export-toggle" title="Export dashboard">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            Export
+          </button>
+          <div class="export-menu" id="export-menu">
+            <button onclick="exportPDF()" class="export-menu-item">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              Print / Save PDF
+            </button>
+          </div>
+        </div>
+        <button id="settings-toggle" class="btn-settings">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          Configure
+        </button>
+      </div>
+    </header>
+
+    <!-- Annual Savings Projection Banner -->
+    <section id="annual-banner" class="annual-banner" style="display:none">
+      <div class="annual-banner-eyebrow">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+        Projected Annual Impact &nbsp;·&nbsp; extrapolated from current window
+      </div>
+      <div class="annual-banner-stats" id="annual-banner-stats"><!-- populated by JS --></div>
+    </section>
+
+    <!-- Seat Waste Alert -->
+    <div id="seat-waste-alert" class="seat-waste-alert" style="display:none">
+      <div class="waste-alert-icon">⚠</div>
+      <div class="waste-alert-body">
+        <strong id="waste-alert-headline"></strong>
+        <span id="waste-alert-detail"></span>
+      </div>
+      <button class="waste-alert-dismiss btn-icon" onclick="document.getElementById('seat-waste-alert').style.display='none'" title="Dismiss">✕</button>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="section-kpi">
+      <div class="section-kpi-header">
+        <span class="section-kpi-title">KPI Summary</span>
+        <select id="kpi-view-select" class="kpi-view-select" title="KPI view period">
+          <option value="daily" selected>Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </div>
+      <div id="kpi-cards" class="kpi-grid">
+        <!-- Populated by dashboard.js -->
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <main class="charts-grid">
+
+      <!-- Acceptance Rate Trend -->
+      <div class="chart-card span-1 stacked-card">
+        <div class="chart-card-header">
+          <h3 class="chart-title">Acceptance Rate Trend</h3>
+          <span class="chart-badge badge-green">Quality Signal</span>
+          <select class="chart-view-select" data-chart-view="chart-acceptance-rate" title="View period">
+            <option value="daily" selected>Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <p class="chart-desc">Daily acceptance rate (accepted ÷ suggested) over the selected period — higher rates indicate better suggestion relevance and growing developer trust.</p>
+        <div class="chart-wrapper">
+          <canvas id="chart-acceptance-rate"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-acceptance-rate"></p>
+      </div>
+
+      <!-- Daily Active Users -->
+      <div class="chart-card span-1">
+        <div class="chart-card-header">
+          <h3 class="chart-title">Daily Active Users</h3>
+          <span class="chart-badge badge-blue">Engagement</span>
+          <select class="chart-view-select" data-chart-view="chart-active-users" title="View period">
+            <option value="daily" selected>Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <p class="chart-desc">Daily active Copilot users vs. total licensed seats — the gap between them represents untapped adoption opportunity and unrealized ROI.</p>
+        <div class="chart-wrapper">
+          <canvas id="chart-active-users"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-active-users"></p>
+      </div>
+
+      <!-- Suggestions vs Acceptances (full width) -->
+      <div class="chart-card span-2">
+        <div class="chart-card-header">
+          <h3 class="chart-title">Suggestions vs. Acceptances Over Time</h3>
+          <span class="chart-badge badge-amber">Volume Trend</span>
+          <select class="chart-view-select" data-chart-view="chart-suggestions" title="View period">
+            <option value="daily" selected>Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <p class="chart-desc">Dual-line view of raw suggestion volume alongside accepted suggestions — the narrowing gap reflects increasing model relevance and developer confidence.</p>
+        <div class="chart-wrapper chart-wrapper-lg">
+          <canvas id="chart-suggestions"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-suggestions"></p>
+      </div>
+
+      <!-- Chat vs Code Completions -->
+      <div class="chart-card span-2">
+        <div class="chart-card-header">
+          <h3 class="chart-title">Chat vs. Code Completions Over Time</h3>
+          <span class="chart-badge badge-purple">Usage Mix</span>
+          <select class="chart-view-select" data-chart-view="chart-chat-completions" title="View period">
+            <option value="daily" selected>Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <p class="chart-desc">Daily split between Copilot Chat interactions and inline code completion acceptances — Chat growth signals deeper workflow integration beyond autocomplete.</p>
+        <div class="chart-wrapper chart-wrapper-lg">
+          <canvas id="chart-chat-completions"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-chat-completions"></p>
+      </div>
+
+      <!-- Languages + Adoption+Editors side-by-side -->
+      <div class="chart-card span-1">
+        <div class="chart-card-header">
+          <h3 class="chart-title">Top Languages by Accepted Suggestions</h3>
+          <span class="chart-badge badge-purple">Breakdown</span>
+        </div>
+        <p class="chart-desc">Languages ranked by accepted Copilot suggestions — highlights where developers act on AI assistance most and where Copilot delivers the strongest value.</p>
+        <div class="chart-wrapper chart-wrapper-lg">
+          <canvas id="chart-languages"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-languages"></p>
+
+        <!-- Divider -->
+        <div class="stacked-divider"></div>
+
+        <!-- Editor Doughnut -->
+        <div class="chart-card-header">
+          <h3 class="chart-title">IDE Distribution</h3>
+          <span class="chart-badge badge-pink">Platform Mix</span>
+        </div>
+        <p class="chart-desc">Share of active Copilot users by IDE — guides IDE-specific enablement, onboarding, and extension configuration priorities.</p>
+        <div class="chart-wrapper chart-wrapper-md">
+          <canvas id="chart-editors"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-editors"></p>
+      </div>
+
+      <div class="chart-card span-1 stacked-card">
+
+        <!-- Active Seats Chart -->
+        <div class="chart-card-header">
+          <h3 class="chart-title">Active Seats</h3>
+          <span class="chart-badge badge-green">Engagement</span>
+          <select class="chart-view-select" data-chart-view="chart-active-seats" title="View period">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <p class="chart-desc">Number of seats with active users compared to total licensed seats for the selected period.</p>
+        <div class="chart-wrapper chart-wrapper-md">
+          <canvas id="chart-active-seats"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-active-seats"></p>
+
+        <!-- Divider -->
+        <div class="stacked-divider"></div>
+
+        <!-- Peak Active Seats Chart -->
+        <div class="chart-card-header">
+          <h3 class="chart-title">Peak Active Seats</h3>
+          <span class="chart-badge badge-blue">Peak Usage</span>
+          <select class="chart-view-select" data-chart-view="chart-peak-seats" title="View period">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <p class="chart-desc">Highest number of concurrent active seats for the selected period compared to total licensed seats.</p>
+        <div class="chart-wrapper chart-wrapper-md">
+          <canvas id="chart-peak-seats"></canvas>
+        </div>
+        <p class="chart-insight" data-insight-for="chart-peak-seats"></p>
+
+      </div>
+
+    </main>
+
+    <footer class="app-footer">
+      <span>GitHub Copilot ROI Dashboard · Built for Engineering Leadership · Built by Alan Kim</span>
+      <span>Data: GitHub Copilot Usage &amp; Metrics APIs · v1.0</span>
+    </footer>
+
+  </div><!-- /.app-wrapper -->
+
+  <!-- ── Confirmation Modal ──────────────────────────────────── -->
+  <div id="confirm-modal" class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="confirm-backdrop"></div>
+    <div class="confirm-panel">
+      <div class="confirm-header">
+        <h2 class="confirm-title" id="confirm-title">Confirm Action</h2>
+      </div>
+      <div class="confirm-body">
+        <p id="confirm-message"></p>
+      </div>
+      <div class="confirm-footer">
+        <button id="confirm-cancel" class="btn btn-secondary">Cancel</button>
+        <button id="confirm-ok" class="btn btn-primary">Use Mock Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Drill-Down Modal ────────────────────────────────────── -->
+  <div id="drilldown-modal" class="drilldown-modal" role="dialog" aria-modal="true" aria-labelledby="drilldown-title">
+    <div class="drilldown-backdrop"></div>
+    <div class="drilldown-panel">
+      <div class="drilldown-header">
+        <div>
+          <p class="drilldown-eyebrow" id="drilldown-eyebrow">Daily Breakdown</p>
+          <h2 class="drilldown-title" id="drilldown-title">—</h2>
+        </div>
+        <button class="btn-icon" id="drilldown-close" title="Close">✕</button>
+      </div>
+      <div class="drilldown-grid" id="drilldown-grid">
+        <!-- populated by JS -->
+      </div>
+      <div class="drilldown-active-users-panel" id="drilldown-active-users-panel">
+        <div class="drilldown-active-users-header">
+          <h3 id="drilldown-active-users-title">Active Users</h3>
+          <p id="drilldown-active-users-meta"></p>
+        </div>
+        <div class="drilldown-active-users-list" id="drilldown-active-users-list"></div>
+      </div>
+      <div class="drilldown-footer">
+        <p id="drilldown-note"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Formula Tooltip ─────────────────────────────────────── -->
+  <div id="formula-tooltip" class="formula-tooltip" role="tooltip">
+    <div class="formula-tooltip-label" id="formula-tooltip-label"></div>
+    <div class="formula-tooltip-expr" id="formula-tooltip-expr"></div>
+    <div class="formula-tooltip-result" id="formula-tooltip-result"></div>
+  </div>
+
+  <!-- Load config first (silently fail if not present) -->
+  <script>
+    // Graceful degradation if config.js is missing
+    window.CONFIG = window.CONFIG || undefined;
+  </script>
+  <script src="config.js" onerror="console.warn('[Dashboard] config.js not found — running in demo mode with mock data.')"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>
