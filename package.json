@@ -1,0 +1,9 @@
+{
+  "name": "copilot-dashboard-demo",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "mock": "node mock-data.js",
+    "mock:data": "node mock-data.js"
+  }
+}
