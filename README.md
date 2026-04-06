@@ -181,7 +181,7 @@ copilot-roi-dashboard/
 
 ---
 
-## Sharing With Leadership
+## Sharing With others
 
 1. Run `npx serve .` on your laptop
 2. Open in fullscreen browser
